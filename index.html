@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EdgeStats AI — Match Analytics</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="//whephiwums.com/sdk.js" data-zone="12475591" data-sdk="show_12475591"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { background: #0b1120; color: #f8fafc; padding: 16px; padding-bottom: 40px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #1e293b; padding-bottom: 12px; }
+    header h1 { font-size: 1.25rem; font-weight: 800; color: #38bdf8; }
+    .badge { background: #1e293b; color: #94a3b8; font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .league { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; font-weight: 700; margin-bottom: 6px; }
+    .teams { font-size: 1.1rem; font-weight: 700; margin-bottom: 8px; }
+    .summary { font-size: 0.9rem; color: #cbd5e1; line-height: 1.4; margin-bottom: 14px; }
+    .btn { width: 100%; padding: 12px; border: none; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #3b82f6); color: #fff; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .unlocked-box { background: #064e3b; border: 1px solid #10b981; border-radius: 10px; padding: 12px; }
+    .pick-label { font-size: 0.75rem; color: #6ee7b7; text-transform: uppercase; font-weight: 700; }
+    .pick-text { font-size: 1rem; font-weight: 700; margin: 4px 0; color: #ffffff; }
+    .confidence { font-size: 0.8rem; color: #a7f3d0; }
+    .empty { text-align: center; color: #94a3b8; margin-top: 40px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚡ EdgeStats AI</h1>
+    <span class="badge" id="user-badge">Live Edges</span>
+  </header>
+
+  <div id="matches-container">
+    <p class="empty">Loading today's fixtures...</p>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://nklxbbisviayyzmohkcv.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_88viu_5yIF-RQLh5IA4JNg_JBJGOnNy';
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const telegramId = tg?.initDataUnsafe?.user?.id || 999999999;
+    let matches = [];
+    let unlockedIds = new Set();
+
+    async function init() {
+      const [{ data: matchRows, error: mErr }, { data: unlockRows }] = await Promise.all([
+        db.from('matches').select('*').order('kickoff', { ascending: true }),
+        db.from('user_unlocks').select('match_id').eq('telegram_id', telegramId)
+      ]);
+
+      if (mErr) {
+        document.getElementById('matches-container').innerHTML = `<p class="empty">Database error: ${mErr.message}</p>`;
+        return;
+      }
+
+      matches = matchRows || [];
+      unlockedIds = new Set((unlockRows || []).map(r => r.match_id));
+      render();
+    }
+
+    function render() {
+      const container = document.getElementById('matches-container');
+      if (!matches.length) {
+        container.innerHTML = '<p class="empty">No fixtures loaded yet. Check back soon!</p>';
+        return;
+      }
+
+      container.innerHTML = matches.map(m => {
+        const isUnlocked = unlockedIds.has(m.id);
+        return `
+          <div class="card">
+            <div class="league">${m.league}</div>
+            <div class="teams">${m.home_team} vs ${m.away_team}</div>
+            <div class="summary">${m.free_summary}</div>
+            ${isUnlocked ? `
+              <div class="unlocked-box">
+                <div class="pick-label">AI Edge Pick</div>
+                <div class="pick-text">${m.ai_pick}</div>
+                <div class="confidence">Model Confidence: ${m.confidence}%</div>
+              </div>
+            ` : `
+              <button class="btn" id="btn-${m.id}" onclick="unlockMatch('${m.id}')">
+                🎬 Watch Short Ad to Unlock AI Pick
+              </button>
+            `}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function unlockMatch(matchId) {
+      const btn = document.getElementById(`btn-${matchId}`);
+      if (btn) { btn.disabled = true; btn.innerText = 'Loading ad...'; }
+
+      if (typeof window.show_12475591 !== 'function') {
+        alert('Ad SDK still loading. Please try again in a moment.');
+        if (btn) { btn.disabled = false; btn.innerText = '🎬 Watch Short Ad to Unlock AI Pick'; }
+        return;
+      }
+
+      try {
+        await window.show_12475591();
+        await db.from('user_unlocks').upsert({ telegram_id: telegramId, match_id: matchId });
+        unlockedIds.add(matchId);
+        render();
+      } catch (err) {
+        alert('Ad was closed early or unavailable. Please try again.');
+        if (btn) { btn.disabled = false; btn.innerText = '🎬 Watch Short Ad to Unlock AI Pick'; }
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
